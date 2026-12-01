@@ -133,7 +133,8 @@ direction. All 129 fixtures are written by
 `tests/static/run.sh` runs its `--check`, which fails when a committed fixture
 differs from what the generator writes or one is missing or extra. Python is
 the avenue: the package's tests already generate theirs with it
-(`make-expected.py`, `scripts/gen-fast-compress.py`). The guards also state
+(`scripts/gen-fast-compress.py`; the digest, sizes and proved tests' `expected`
+are written by `tests/make-expected`, in bats). The guards also state
 `high < 65536` and `low < 65536`, so the statement is for halves in range and
 a word out of range does not type-check either. That p is the (t+1)-th prime is
 proved beside it, in the section "The primes are the first 64 and the first 8"
@@ -300,7 +301,7 @@ vacuous proof. None of the probes (after every `val` of the stage) was accepted.
 (1, 7, 13, 64, 1000, 4097 bytes) and in one call, and SHA-1 in one call, for
 "abc", the empty message, the 448-bit message of FIPS 180-2 B.2 and lengths
 55, 56, 63, 64, 65, 119, 120, 128, 1000 and 10000 (the edges of one and of
-two padding blocks, and many blocks), against `hashlib` (`make-expected.py`,
+two padding blocks, and many blocks), against `shasum` (`tests/make-expected`, a bats program,
 which asserts the published digests first); valgrind finds no leak.
 `tests/dynamic/bitlen` prints the eight length bytes at the corners of every
 digit against Python integers. `tests/static` rejects (54 fixtures) a byte
@@ -390,8 +391,8 @@ the shifts: arith's tests).
 proved and the fast SHA-256 of every prefix length 0 to 200 of a pattern, of 40
 pseudo-random lengths (201 to 4999) of pseudo-random bytes, of the NIST vectors
 ("abc", the 448-bit and 896-bit messages, one million "a") and of 1 MiB of a
-pattern and of pseudo-random bytes, each digest compared with `hashlib`'s
-(`make-expected.py`, which asserts the published NIST digests first) and the
+pattern and of pseudo-random bytes, each digest compared with `shasum`'s
+(`tests/make-expected`, a bats program that spawns `shasum -a 256` and `-a 1`, never this package, and asserts the published NIST digests first) and the
 fast and the proved compared with each other in the test (the count of
 differences is in `expected`, 0); and the SHA-1 of lengths 0 (through the
 incremental proved SHA-1) to 200 and the same vectors. It does not run under
