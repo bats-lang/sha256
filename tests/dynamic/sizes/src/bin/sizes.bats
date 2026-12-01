@@ -10,7 +10,7 @@
    (4095, 4096, 4097, 8191, 8192, 8193), of the one-shot proved functions'
    limit (65535, 65536, 65537); and update given the first k
    bytes of an array of n (k under n, k = 0). The harness compares the
-   output with `expected` (Python's hashlib). *)
+   output with `expected` (shasum's digests, written by tests/make-expected). *)
 fn hex_digit (d: int): int = let
   val e = g1ofg0(d)
 in if e >= 0 then (if e < 10 then 48 + e else if e < 16 then 87 + e else 63) else 63 end

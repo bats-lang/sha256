@@ -33,7 +33,7 @@ for j in 0 to 7: 16 reject fixtures.
                                                   (tests/static/run.sh runs it)
 
 Python is used here because the package's tests already generate theirs with
-it (tests/dynamic/*/make-expected.py, scripts/gen-fast-compress.py), and the
+it (scripts/gen-fast-compress.py), and the
 bats test tooling of the package has no generator to build on.
 """
 import os
