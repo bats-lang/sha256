@@ -471,7 +471,7 @@ it proves, `DIGEST256(message, chaining)` against FIPS 180-4, is the same
 statement; the constants in the fast code's rounds are the same as `SHA256_K`
 and are not related to it by the compiler, only by those tests.
 
-**Measured** (`tests/bench/run` (`bench_run <repository> [debug|release]`), native, 1 MiB
+**Measured** (`tests/bench/run.sh <repository> [debug|release]`, native, 1 MiB
 hashed 20 times, the least of 5 runs; instructions a byte from callgrind as
 the difference of a 3 MiB and a 1 MiB run, so the buffer fill is not
 counted; one machine of 4 cores, shared, GCC 13.3 at `-O2` and `-O0` as
@@ -501,7 +501,7 @@ about 52): the rest is the proof's own work, and the way to its speed is
 
 ## The proved SHA-256 within 2x of the fast one (bats-lang/sha256#59)
 
-**Measured.** `tests/bench/run` (`bench_run <repository> release`) (native, 1 MiB; the time is
+**Measured.** `tests/bench/run.sh <repository> release` (native, 1 MiB; the time is
 the least of 5 runs of 20 hashes, the instructions a byte are callgrind's
 (3 MiB - 1 MiB) / 2 MiB), run on main (c09d33c) and on this branch with the same
 compiler (bats dbb8914 release, from its bootstrap/c), the same GMP ATS2, the same

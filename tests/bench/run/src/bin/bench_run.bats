@@ -20,7 +20,9 @@
    proved_hash, the least wall time a MiB of 5 runs of 20 MiB and, when
    valgrind is there, the instructions a byte measured by callgrind as the
    difference of a run of 3 MiB and a run of 1 MiB (so the fill of the buffer
-   is not counted). The digest printed is the same in every variant. *)
+   is not counted). The digest of hash and of proved is the same; the
+   incremental API hashes the first 4096 bytes 256 times, a message of its own,
+   so its digest is another one, the same in every run. *)
 
 fn die (msg: string): void = let
   val () = prerrln! (msg)
