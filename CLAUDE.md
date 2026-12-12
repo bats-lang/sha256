@@ -300,7 +300,7 @@ vacuous proof. None of the probes (after every `val` of the stage) was accepted.
 two padding blocks, and many blocks), against `hashlib` (`make-expected.py`,
 which asserts the published digests first); valgrind finds no leak.
 `tests/dynamic/bitlen` prints the eight length bytes at the corners of every
-digit against `expected`, written by `tests/make-bitlen-iv` (a bats program, integer limbs; it also writes the initial_value tests'). `tests/static` rejects (54 fixtures) a byte
+digit against Python integers. `tests/static` rejects (54 fixtures) a byte
 other than the cell's put after a message, a frame over a held cell, a block
 not full or not 64 bytes hashed, a count carried at the wrong place or past
 the top, a length limb without its carry, a padding that starts with a zero,
