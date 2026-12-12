@@ -3,7 +3,7 @@
 #use sha256 as SHA
 
 (* Prints the initial hash values the digests start from (sha256_iv,
-   sha1_iv): the harness compares with `expected`, which make-expected.py
+   sha1_iv): the harness compares with `expected`, which tests/make-expected (make_bitlen_iv, bats)
    computes from the definition of SHA-256's (the first 32 bits of the
    fractional parts of the square roots of the first eight primes, by
    integer square roots) and from FIPS 180-4 5.3.1 for SHA-1's. *)
