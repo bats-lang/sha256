@@ -15,7 +15,7 @@
    unsigned arithmetic from the formulas, with a table of constants of its
    own (computed from their definitions; the library's is not
    used). The harness compares the output with `expected`, written by
-   tests/make-test (a bats program, sha256#93) with an implementation in C
+   tests/make-expected (the make_test program, sha256#93) with an implementation in C
    unsigned arithmetic that also hashes the vectors to the platform's `shasum`. *)
 
 fn _u (x: int): uint = g0int2uint_int_uint(x)

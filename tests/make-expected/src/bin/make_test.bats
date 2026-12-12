@@ -3,9 +3,8 @@
 #use array as A
 #use builder as B
 #use file as F
-#use list as L
-#use process as P
-#use result as R
+
+staload "shasum.sats"
 
 (* Writes the `expected` files of the dynamic tests rounds and rounds_w32 and
    the reference constants they were made with (sha256#93; it replaces their
@@ -14,7 +13,8 @@
    The expected output is made by an independent SHA-256 and SHA-1 written here
    in C unsigned arithmetic from the standard's formulas (FIPS 180-4), whose
    digests of the vectors are compared with the answer of the platform's own
-   `shasum` (spawned, never the package under test) and whose first rounds of
+   `shasum` (spawned by shasum.bats, shared with make_expected.bats, never the
+   package under test) and whose first rounds of
    "abc" are compared with the published traces (FIPS 180-2 appendix B.1 and
    A.1). The round constants are computed from their definitions, not copied:
    the integer cube roots of p * 2^96 and square roots of n * 2^60 and p * 2^64
@@ -23,113 +23,6 @@
 
    Written: tests/dynamic/rounds/expected, tests/dynamic/rounds_w32/expected
    (the same text) and tests/dynamic/reference-constants. *)
-
-fn die (msg: string): void = let
-  val () = prerrln! (msg)
-in exit_void(1) end
-
-fn close_fd (f: $F.fd): void = let
-  val r = $F.file_close(f)
-in $R.discard<int><$F.io_error>(r) end
-
-(* The first k bytes of a, written to f; the array is given back. *)
-fn write_prefix {l:agz}{c:pos}{k:nat | k <= c}
-  (f: !$F.fd, a: $A.arr(byte, l, c), k: int k): $A.arr(byte, l, c) =
-  if k > 0 then let
-    val @(fz, b) = $A.freeze<byte>(a)
-    val @(left, right) = $A.borrow_split<byte>(fz, b, k)
-    val r = $F.file_write(f, left, k)
-    val () = (case+ r of
-      | ~$R.ok(_) => ()
-      | ~$R.err(e) => die($F.io_error_text(e)))
-    val whole = $A.borrow_join<byte>(fz, left, right)
-    val () = $A.drop<byte>(fz, whole)
-  in $A.thaw<byte>(fz) end
-  else a
-
-fn emit_str {sn:nat | sn <= 200} (f: !$F.fd, s: string sn): void = let
-  var b = $B.create()
-  val () = $B.bput(b, s)
-  val @(a, n) = $B.into_arr(b)
-  val a = write_prefix(f, a, n)
-in $A.free<byte>(a) end
-
-fn emit_int (f: !$F.fd, v: int): void = let
-  var b = $B.create()
-  val () = $B.put_int(b, v)
-  val @(a, n) = $B.into_arr(b)
-  val a = write_prefix(f, a, n)
-in $A.free<byte>(a) end
-
-fn nl (f: !$F.fd): void = emit_str(f, "\n")
-
-fn arg {sn:nat | sn <= 1024} (s: string sn): $P.arg_entry = let
-  var b = $B.create()
-  val () = $B.bput(b, s)
-  val @(arr, len) = $B.into_arr(b)
-in @(arr, len) end
-
-(* The first hl characters the child writes, into hex *)
-fun copy_hex {lc:agz}{lh:agz}{hl:pos | hl <= 64}{got:nat}{k:nat | k <= 128}{i:nat | i <= k} .<k - i>.
-  (chunk: !$A.arr(byte, lc, 128), hex: !$A.arr(byte, lh, 64), hl: int hl,
-   got: int got, k: int k, i: int i): [g:nat] int g =
-  if i >= k then got
-  else if got < hl then let
-    val () = $A.set<byte>(hex, got, $A.get<byte>(chunk, i))
-  in copy_hex(chunk, hex, hl, got + 1, k, i + 1) end
-  else copy_hex(chunk, hex, hl, got, k, i + 1)
-
-(* The child's output is read to its end (a few reads of 128 bytes at most). *)
-fun drain {lc:agz}{lh:agz}{hl:pos | hl <= 64}{got:nat}{fuel:nat} .<fuel>.
-  (fd: !$F.fd, chunk: !$A.arr(byte, lc, 128), hex: !$A.arr(byte, lh, 64),
-   hl: int hl, got: int got, fuel: int fuel): void =
-  if fuel > 0 then
-    (case+ $F.file_read(fd, chunk, 128) of
-    | ~$R.ok(k) =>
-        if k = 0 then ()
-        else let
-          val got2 = copy_hex(chunk, hex, hl, got, k, 0)
-        in drain(fd, chunk, hex, hl, got2, fuel - 1) end
-    | ~$R.err(e) => die($F.io_error_text(e)))
-  else ()
-
-(* The hex digest (hl characters in the first bytes of the result) of the first
-   k bytes of a, by `shasum -a <alg>`. *)
-fn digest_core {sn:pos | sn <= 8}{hl:pos | hl <= 64}{l:agz}{c:pos}{k:nat | k <= c}
-  (alg: string sn, hl: int hl, a: $A.arr(byte, l, c), k: int k)
-  : [lh:agz] @($A.arr(byte, l, c), $A.arr(byte, lh, 64)) = let
-  val (nul | pa) = $P.path_of_string_proved("shasum")
-  val @(fp, bp) = $A.barr_freeze(pa)
-  val argv = $L.list_vt_cons(arg("shasum"), $L.list_vt_cons(arg("-a"),
-    $L.list_vt_cons(arg(alg), $L.list_vt_nil())))
-  val r = $P.spawn_inherit_env_proved(nul | bp, argv, $P.pipe_new(), $P.pipe_new(), $P.inherit())
-  val () = $A.cborrow_drop(fp, bp)
-  val () = $A.barr_free($A.barr_thaw(fp))
-in
-  case+ r of
-  | ~$R.ok(sp) => let
-      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
-      val+ ~$P.pipe_fd(in_fd) = sin_p
-      val a = write_prefix(in_fd, a, k)
-      val () = close_fd(in_fd)
-      val () = $P.pipe_end_close(serr_p)
-      val+ ~$P.pipe_fd(out_fd) = sout_p
-      val hex = $A.alloc<byte>(64)
-      val chunk = $A.alloc<byte>(128)
-      val () = drain(out_fd, chunk, hex, hl, 0, 32)
-      val () = $A.free<byte>(chunk)
-      val () = close_fd(out_fd)
-      val () = (case+ $P.child_wait_outcome(child) of
-        | ~$P.child_exited(s) => if s = 0 then () else die("shasum failed")
-        | ~$P.child_signaled(_) => die("shasum was killed")
-        | ~$P.child_wait_failed(_) => die("waiting for shasum failed")
-        | ~$P.child_wait_unexpected(_) => die("shasum ended in an unexpected way"))
-    in @(a, hex) end
-  | ~$R.err(_) => let
-      val () = die("cannot run shasum")
-      val h = $A.alloc<byte>(64)
-    in @(a, h) end
-end
 
 fun add_into {lh,lv:agz}{n:nat}{i:nat | i <= n} .<n - i>.
   (h: !$A.arr(uint, lh, n), v: !$A.arr(uint, lv, n), n: int n, i: int i): void =
@@ -145,7 +38,15 @@ fun load_into {lv,lh:agz}{n:nat}{i:nat | i <= n} .<n - i>.
     val () = $A.set<uint>(v, i, $A.get<uint>(h, i))
   in load_into(v, h, n, i + 1) end
 
-(* ---- numbers of 12 limbs of 12 bits, little endian, in arrays ---- *)
+(* ---- numbers of 12 limbs of 12 bits, little endian, in arrays ----
+
+   A number is 144 bits and mul_big keeps the low 12 limbs, dropping any
+   product past limb 11 without a word, so the bound is where the limb count is
+   chosen: the root searched is under 2^36 (search_limbs sets three limbs, and
+   each limb of n is under 2^12: c is at most 311 and c << sh at most 19 << 4),
+   so x * x is under 2^72 and x * x * x under 2^108, below 2^144, and no
+   product is cut. A limb sum before its carry is at most 12 products of two
+   numbers under 2^12, under 2^28, which a uint holds. *)
 
 fun zero_from {l:agz}{i:nat | i <= 12} .<12 - i>. (a: !$A.arr(uint, l, 12), i: int i): void =
   if i >= 12 then ()
@@ -239,8 +140,9 @@ fn root_word {li:nat | li < 12}{sh:nat} (c: int, li: int li, sh: int sh, d: int)
   val () = $A.free<uint>(x)
   val () = $A.free<uint>(n)
   val () = $A.free<uint>(s1)
-val () = $A.free<uint>(s2)
-in ($A.free<uint>(s3); w) end
+  val () = $A.free<uint>(s2)
+  val () = $A.free<uint>(s3)
+in w end
 
 (* trial division of n by d up to the root of n; fuel is n - d *)
 fun is_prime_from {f:nat} .<f>. (fuel: int f, n: int, d: int): bool =
@@ -516,6 +418,26 @@ fun pad_fill {l:agz}{i:nat | i <= 128} .<128 - i>.
     val () = $A.set<byte>(cells, i, $A.int2byte($AR.low_byte(value)))
   in pad_fill(cells, vector, i + 1) end
 
+(* The platform's digest of the first k bytes of a against the nw words of st;
+   a is given back with whether they are the same. A short or failed answer is
+   said and is not the same. *)
+fn verify {sn:pos | sn <= 8}{hl:pos | hl <= 64}{l:agz}{c:pos}{k:nat | k <= c}{ls:agz}{nw:nat | nw <= 8}
+  (alg: string sn, hl: int hl, a: $A.arr(byte, l, c), k: int k,
+   st: !$A.arr(uint, ls, 8), nw: int nw): @($A.arr(byte, l, c), bool) =
+  case+ digest_core(alg, hl, a, k) of
+  | ~digest_got(a, hex, _) => let
+      val ok = words_match(hex, st, nw, 0)
+      val () = $A.free<byte>(hex)
+    in @(a, ok) end
+  | ~digest_short(a, g) => let
+      val () = prerr! ("shasum wrote ")
+      val () = prerr! (g)
+      val () = prerrln! (" characters, fewer than a digest")
+    in @(a, false) end
+  | ~digest_failed(a, why) => let
+      val () = prerrln! (why)
+    in @(a, false) end
+
 fn must_match (ok: bool): void =
   if ok then () else die("the digest differs from the platform's")
 
@@ -548,18 +470,16 @@ fn run_vector {sn:nat | sn <= 200}{lk,lc,l1:agz}
   (* SHA-256 *)
   val () = load_into(h, h256, 8, 0)
   val () = blocks256(f, tr, (vector = 0), name, h, buf, kt, w, v, nb, 0)
-  val @(buf, hex) = digest_core("256", 64, buf, length)
-  val () = must_match(words_match(hex, h, 8, 0))
-  val () = $A.free<byte>(hex)
+  val @(buf, same) = verify("256", 64, buf, length, h, 8)
+  val () = must_match(same)
   val () = emit_digest(f, name, "sha256", h, 8)
   (* SHA-1 *)
   val () = $A.set<uint>(h, 0, 0x67452301u) val () = $A.set<uint>(h, 1, 0xefcdab89u)
   val () = $A.set<uint>(h, 2, 0x98badcfeu) val () = $A.set<uint>(h, 3, 0x10325476u)
   val () = $A.set<uint>(h, 4, 0xc3d2e1f0u)
   val () = blocks1(f, tr, (vector = 0), name, h, buf, k1, w, v, nb, 0)
-  val @(buf, hex) = digest_core("1", 40, buf, length)
-  val () = must_match(words_match(hex, h, 5, 0))
-  val () = $A.free<byte>(hex)
+  val @(buf, same) = verify("1", 40, buf, length, h, 5)
+  val () = must_match(same)
   val () = emit_digest(f, name, "sha1", h, 5)
   val () = $A.free<byte>(buf)
   val () = $A.free<uint>(w)
@@ -613,24 +533,25 @@ fn gen_constants {lk,lc:agz} (f: !$F.fd, kt: !$A.arr(uint, lk, 64), h256: !$A.ar
   val () = emit_words(f, h256, 8, 0)
 in nl(f) end
 
-fn open_out {sn:pos | sn <= 200} (path: string sn): $F.fd = let
-  var b = $B.create()
-  val () = $B.bput(b, path)
-  val @(a, n) = $B.into_arr(b)
-  val @(fz, bw) = $A.freeze<byte>(a)
-  val @(left, right) = $A.borrow_split<byte>(fz, bw, n)
-  val r = $F.file_open(left, n, $F.WriteOnly(), $F.CreateOrTruncate(), 420)
-  val whole = $A.borrow_join<byte>(fz, left, right)
-  val () = $A.drop<byte>(fz, whole)
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-in
-  case+ r of
-  | ~$R.ok(f) => f
-  | ~$R.err(e) => let
-      val () = prerrln! ("cannot open ", path, ": ", $F.io_error_text(e))
-      val () = die("no output file")
-    in $F.fd_mk(~1) end
-end
+(* Which file is written. *)
+datatype output_file =
+  | rounds_file
+  | rounds_w32_file
+  | constants_file
+
+fn write_out {sn:pos | sn <= 200}{lk,lc,l1:agz}
+  (path: string sn, which: output_file, kt: !$A.arr(uint, lk, 64),
+   h256: !$A.arr(uint, lc, 8), k1: !$A.arr(uint, l1, 4)): void =
+  case+ open_out(path) of
+  | ~opened_out_file(f) => let
+      val () = (case+ which of
+        | rounds_file() => gen_expected(f, kt, h256, k1)
+        | rounds_w32_file() => gen_expected(f, kt, h256, k1)
+        | constants_file() => gen_constants(f, kt, h256))
+    in close_fd(f) end
+  | ~opened_out_failed(why) => let
+      val () = prerrln! ("cannot open ", path, ": ", why)
+    in die("no output file") end
 
 implement main0 () = let
   val kt = $A.alloc<uint>(64)
@@ -643,15 +564,9 @@ implement main0 () = let
   val () = want_word($A.get<uint>(kt, 0), 0x428a2f98u)
   val () = want_word($A.get<uint>(kt, 63), 0xc67178f2u)
   val () = want_word($A.get<uint>(h256, 0), 0x6a09e667u)
-  val f = open_out("tests/dynamic/rounds/expected")
-  val () = gen_expected(f, kt, h256, k1)
-  val () = close_fd(f)
-  val f = open_out("tests/dynamic/rounds_w32/expected")
-  val () = gen_expected(f, kt, h256, k1)
-  val () = close_fd(f)
-  val f = open_out("tests/dynamic/reference-constants")
-  val () = gen_constants(f, kt, h256)
-  val () = close_fd(f)
+  val () = write_out("tests/dynamic/rounds/expected", rounds_file(), kt, h256, k1)
+  val () = write_out("tests/dynamic/rounds_w32/expected", rounds_w32_file(), kt, h256, k1)
+  val () = write_out("tests/dynamic/reference-constants", constants_file(), kt, h256, k1)
   val () = $A.free<uint>(kt)
   val () = $A.free<uint>(h256)
 in $A.free<uint>(k1) end
