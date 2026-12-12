@@ -3,7 +3,7 @@
 #use sha256 as SHA
 
 (* Prints the digests of the proved API of stage D; the harness compares the
-   output with `expected`, made by hashlib (make-expected.py) from the same
+   output with `expected`, made by tests/make-expected (shasum) from the same
    messages. A message is made of its bytes by a rule of the byte's index:
    mode 0 repeats the letters a to z from `a` in a period p; mode 1 is the
    448-bit message of FIPS 180-2 B.2, "abcdbcdecdefdefg...nopq" (the i-th

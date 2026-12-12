@@ -1,0 +1,12 @@
+[package]
+name = "make_expected"
+kind = "bin"
+
+[dependencies]
+"arith" = ""
+"array" = ""
+"builder" = ""
+"file" = ""
+"list" = ""
+"process" = ""
+"result" = ""
