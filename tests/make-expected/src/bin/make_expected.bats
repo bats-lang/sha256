@@ -61,35 +61,65 @@ fn arg {sn:nat | sn <= 1024} (s: string sn): $P.arg_entry = let
   val @(arr, len) = $B.into_arr(b)
 in @(arr, len) end
 
-(* The first hl characters the child writes, into hex *)
-fun copy_hex {lc:agz}{lh:agz}{hl:pos | hl <= 64}{got:nat}{k:nat | k <= 128}{i:nat | i <= k} .<k - i>.
+(* The first hl characters the child writes, into hex; the count so far, at most hl *)
+fun copy_hex {lc:agz}{lh:agz}{hl:pos | hl <= 64}{got:nat | got <= hl}{k:nat | k <= 128}{i:nat | i <= k} .<k - i>.
   (chunk: !$A.arr(byte, lc, 128), hex: !$A.arr(byte, lh, 64), hl: int hl,
-   got: int got, k: int k, i: int i): [g:nat] int g =
+   got: int got, k: int k, i: int i): [g:nat | g <= hl] int g =
   if i >= k then got
   else if got < hl then let
     val () = $A.set<byte>(hex, got, $A.get<byte>(chunk, i))
   in copy_hex(chunk, hex, hl, got + 1, k, i + 1) end
   else copy_hex(chunk, hex, hl, got, k, i + 1)
 
+(* What reading the child's output gave: how many of the hl digest characters
+   came, or the read's failure. *)
+datavtype drained (hl:int) =
+  | {g:nat | g <= hl} drained_count(hl) of int g
+  | drained_read_failed(hl) of $F.io_error
+
 (* The child's output is read to its end (a few reads of 128 bytes at most). *)
-fun drain {lc:agz}{lh:agz}{hl:pos | hl <= 64}{got:nat}{fuel:nat} .<fuel>.
+fun drain {lc:agz}{lh:agz}{hl:pos | hl <= 64}{got:nat | got <= hl}{fuel:nat} .<fuel>.
   (fd: !$F.fd, chunk: !$A.arr(byte, lc, 128), hex: !$A.arr(byte, lh, 64),
-   hl: int hl, got: int got, fuel: int fuel): void =
+   hl: int hl, got: int got, fuel: int fuel): drained(hl) =
   if fuel > 0 then
     (case+ $F.file_read(fd, chunk, 128) of
     | ~$R.ok(k) =>
-        if k = 0 then ()
+        if k = 0 then drained_count(got)
         else let
           val got2 = copy_hex(chunk, hex, hl, got, k, 0)
         in drain(fd, chunk, hex, hl, got2, fuel - 1) end
-    | ~$R.err(e) => die($F.io_error_text(e)))
-  else ()
+    | ~$R.err(e) => drained_read_failed(e))
+  else drained_count(got)
+
+fn drained_free {hl:int} (d: drained(hl)): void =
+  case+ d of
+  | ~drained_count(_) => ()
+  | ~drained_read_failed(_) => ()
+
+(* How shasum ended. *)
+datavtype shasum_end =
+  | shasum_ended_ok
+  | shasum_ended_badly of string
+
+fn wait_shasum (child: $P.child): shasum_end =
+  case+ $P.child_wait_outcome(child) of
+  | ~$P.child_exited(s) => if s = 0 then shasum_ended_ok() else shasum_ended_badly("shasum failed")
+  | ~$P.child_signaled(_) => shasum_ended_badly("shasum was killed")
+  | ~$P.child_wait_failed(_) => shasum_ended_badly("waiting for shasum failed")
+  | ~$P.child_wait_unexpected(_) => shasum_ended_badly("shasum ended in an unexpected way")
+
+(* The answer of digest_core: the message array is given back in each case, and
+   the digest only when exactly hl characters of it came (the count is hl in the
+   type of digest_got), so a short output is never taken for a digest. *)
+datavtype digest_answer (l:addr, c:int, hl:int) =
+  | {lh:agz}{g:int | g == hl} digest_got(l, c, hl) of ($A.arr(byte, l, c), $A.arr(byte, lh, 64), int g)
+  | {g:nat | g < hl} digest_short(l, c, hl) of ($A.arr(byte, l, c), int g)
+  | digest_failed(l, c, hl) of ($A.arr(byte, l, c), string)
 
 (* The hex digest (hl characters in the first bytes of the result) of the first
    k bytes of a, by `shasum -a <alg>`. *)
 fn digest_core {sn:pos | sn <= 8}{hl:pos | hl <= 64}{l:agz}{c:pos}{k:nat | k <= c}
-  (alg: string sn, hl: int hl, a: $A.arr(byte, l, c), k: int k)
-  : [lh:agz] @($A.arr(byte, l, c), $A.arr(byte, lh, 64)) = let
+  (alg: string sn, hl: int hl, a: $A.arr(byte, l, c), k: int k): digest_answer(l, c, hl) = let
   val (nul | pa) = $P.path_of_string_proved("shasum")
   val @(fp, bp) = $A.barr_freeze(pa)
   val argv = $L.list_vt_cons(arg("shasum"), $L.list_vt_cons(arg("-a"),
@@ -108,35 +138,58 @@ in
       val+ ~$P.pipe_fd(out_fd) = sout_p
       val hex = $A.alloc<byte>(64)
       val chunk = $A.alloc<byte>(128)
-      val () = drain(out_fd, chunk, hex, hl, 0, 32)
+      val d = drain(out_fd, chunk, hex, hl, 0, 32)
       val () = $A.free<byte>(chunk)
       val () = close_fd(out_fd)
-      val () = (case+ $P.child_wait_outcome(child) of
-        | ~$P.child_exited(s) => if s = 0 then () else die("shasum failed")
-        | ~$P.child_signaled(_) => die("shasum was killed")
-        | ~$P.child_wait_failed(_) => die("waiting for shasum failed")
-        | ~$P.child_wait_unexpected(_) => die("shasum ended in an unexpected way"))
-    in @(a, hex) end
-  | ~$R.err(_) => let
-      val () = die("cannot run shasum")
-      val h = $A.alloc<byte>(64)
-    in @(a, h) end
+    in
+      case+ wait_shasum(child) of
+      | ~shasum_ended_badly(why) => let
+          val () = $A.free<byte>(hex)
+          val () = drained_free(d)
+        in digest_failed(a, why) end
+      | ~shasum_ended_ok() =>
+          (case+ d of
+          | ~drained_read_failed(e) => let
+              val () = $A.free<byte>(hex)
+            in digest_failed(a, $F.io_error_text(e)) end
+          | ~drained_count(g) =>
+              if g = hl then digest_got(a, hex, g)
+              else let
+                val () = $A.free<byte>(hex)
+              in digest_short(a, g) end)
+    end
+  | ~$R.err(_) => digest_failed(a, "cannot run shasum")
 end
 
-(* Writes the hex of the first k bytes of a to f; a is given back. *)
+(* A digest shorter than hl characters stops the program, with the count. *)
+fn say_short (g: int): void = let
+  val () = prerr! ("shasum wrote ")
+  val () = prerr! (g)
+  val () = prerrln! (" characters, fewer than a digest")
+in die("short digest") end
+
+(* Writes the hex of the first k bytes of a to f, the count written being the
+   count shasum gave; a is given back. *)
+fn put_digest {sn:pos | sn <= 8}{hl:pos | hl <= 64}{l:agz}{c:pos}{k:nat | k <= c}
+  (f: !$F.fd, alg: string sn, hl: int hl, a: $A.arr(byte, l, c), k: int k)
+  : $A.arr(byte, l, c) =
+  case+ digest_core(alg, hl, a, k) of
+  | ~digest_got(a, hex, g) => let
+      val hex = write_prefix(f, hex, g)
+      val () = $A.free<byte>(hex)
+    in a end
+  | ~digest_short(a, g) => let
+      val () = say_short(g)
+    in a end
+  | ~digest_failed(a, why) => let
+      val () = die(why)
+    in a end
+
 fn put256 {l:agz}{c:pos}{k:nat | k <= c} (f: !$F.fd, a: $A.arr(byte, l, c), k: int k)
-  : $A.arr(byte, l, c) = let
-  val @(a, hex) = digest_core("256", 64, a, k)
-  val hex = write_prefix(f, hex, 64)
-  val () = $A.free<byte>(hex)
-in a end
+  : $A.arr(byte, l, c) = put_digest(f, "256", 64, a, k)
 
 fn put1 {l:agz}{c:pos}{k:nat | k <= c} (f: !$F.fd, a: $A.arr(byte, l, c), k: int k)
-  : $A.arr(byte, l, c) = let
-  val @(a, hex) = digest_core("1", 40, a, k)
-  val hex = write_prefix(f, hex, 40)
-  val () = $A.free<byte>(hex)
-in a end
+  : $A.arr(byte, l, c) = put_digest(f, "1", 40, a, k)
 
 (* ---- messages ---- *)
 
@@ -184,17 +237,28 @@ in
   in die(name) end
 end
 
+(* Asserts the digest of the first k bytes of a is want; a is given back. *)
+fn want_digest {an:pos | an <= 8}{hl:pos | hl <= 64}{l:agz}{c:pos}{k:nat | k <= c}{sn:pos | sn <= 64}
+  (alg: string an, hl: int hl, name: string, a: $A.arr(byte, l, c), k: int k, want: string sn)
+  : $A.arr(byte, l, c) =
+  case+ digest_core(alg, hl, a, k) of
+  | ~digest_got(a, hex, g) => let
+      val () = check(name, hex, g, want)
+    in a end
+  | ~digest_short(a, g) => let
+      val () = say_short(g)
+    in a end
+  | ~digest_failed(a, why) => let
+      val () = die(why)
+    in a end
+
 fn want256 {l:agz}{c:pos}{k:nat | k <= c}{sn:pos | sn <= 64}
-  (name: string, a: $A.arr(byte, l, c), k: int k, want: string sn): $A.arr(byte, l, c) = let
-  val @(a, hex) = digest_core("256", 64, a, k)
-  val () = check(name, hex, 64, want)
-in a end
+  (name: string, a: $A.arr(byte, l, c), k: int k, want: string sn): $A.arr(byte, l, c) =
+  want_digest("256", 64, name, a, k, want)
 
 fn want1 {l:agz}{c:pos}{k:nat | k <= c}{sn:pos | sn <= 64}
-  (name: string, a: $A.arr(byte, l, c), k: int k, want: string sn): $A.arr(byte, l, c) = let
-  val @(a, hex) = digest_core("1", 40, a, k)
-  val () = check(name, hex, 40, want)
-in a end
+  (name: string, a: $A.arr(byte, l, c), k: int k, want: string sn): $A.arr(byte, l, c) =
+  want_digest("1", 40, name, a, k, want)
 
 fn assert_published (): void = let
   val a = gen_msg(0, 0, 1, 0)
@@ -420,7 +484,15 @@ in emit_str(f, "whole messages, fast and proved differ 0 times\n") end
 
 (* ---- the files ---- *)
 
-fn open_out {sn:pos | sn <= 200} (path: string sn): $F.fd = let
+(* Which expected file is written. *)
+datatype output_file =
+  | digest_file
+  | sizes_file
+  | proved_file
+
+(* Opens path and writes the file `which` names into it; a file that cannot be
+   opened stops the program, and no handle exists in that branch. *)
+fn write_out {sn:pos | sn <= 200} (path: string sn, which: output_file): void = let
   var b = $B.create()
   val () = $B.bput(b, path)
   val @(a, n) = $B.into_arr(b)
@@ -432,21 +504,19 @@ fn open_out {sn:pos | sn <= 200} (path: string sn): $F.fd = let
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in
   case+ r of
-  | ~$R.ok(f) => f
+  | ~$R.ok(f) => let
+      val () = (case+ which of
+        | digest_file() => gen_digest(f)
+        | sizes_file() => gen_sizes(f)
+        | proved_file() => gen_proved(f))
+    in close_fd(f) end
   | ~$R.err(e) => let
       val () = prerrln! ("cannot open ", path, ": ", $F.io_error_text(e))
-      val () = die("no output file")
-    in $F.fd_mk(~1) end
+    in die("no output file") end
 end
 
 implement main0 () = let
   val () = assert_published ()
-  val f = open_out("tests/dynamic/digest/expected")
-  val () = gen_digest(f)
-  val () = close_fd(f)
-  val f = open_out("tests/dynamic/sizes/expected")
-  val () = gen_sizes(f)
-  val () = close_fd(f)
-  val f = open_out("tests/dynamic/proved/expected")
-  val () = gen_proved(f)
-in close_fd(f) end
+  val () = write_out("tests/dynamic/digest/expected", digest_file())
+  val () = write_out("tests/dynamic/sizes/expected", sizes_file())
+in write_out("tests/dynamic/proved/expected", proved_file()) end
