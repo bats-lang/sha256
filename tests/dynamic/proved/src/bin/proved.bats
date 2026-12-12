@@ -12,10 +12,10 @@
    So this checks, on bytes:
 
    - SHA-256 of every prefix length 0 to 200 of a pattern, the proved one
-     printed (the harness compares it with Python's hashlib in `expected`)
+     printed (the harness compares it with shasum's digests in `expected`, written by tests/make-expected)
      and compared here with the fast one;
    - the same for 40 pseudo-random lengths (201 to 5000) of pseudo-random
-     bytes (a fixed generator, written again in make-expected.py);
+     bytes (a fixed generator, written again in tests/make-expected);
    - the NIST test vectors: "abc", the 448-bit and 896-bit messages and one
      million "a", with the proved and the fast SHA-256 side by side;
    - 1 MiB of a pattern and of pseudo-random bytes, both ways;

@@ -162,9 +162,6 @@ the definition alone (`floor(sqrt(n) * 2^30)` as an integer square root of n *
 138 fixtures of both (sha256#77 adds the 16 of `SHA256_IV`, above). The design is #75's, whose research (HACL* and VST state
 their tables as literals, none proves them against the definition) applies
 unchanged. Not proved: nothing of SHA1_K remains owed.
-`tests/dynamic/rounds` prints every constant and compares them with integer
-cube and square roots computed in Python from the definitions
-(`make-test.py`), not copied from the standard.
 
 `tests/dynamic/rounds` runs both hashes on "abc", the 448-bit message (two
 blocks) and 64 other bytes: each round of the first two (`sha256_round` and

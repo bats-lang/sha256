@@ -13,10 +13,10 @@
    sha1_compress chain the blocks into (the proved chaining add) and how many
    of its words differ from an independent implementation written here in C
    unsigned arithmetic from the formulas, with a table of constants of its
-   own (computed in Python from their definitions; the library's is not
+   own (computed from their definitions; the library's is not
    used). The harness compares the output with `expected`, written by
-   make-test.py with an implementation in Python integers that also hashes
-   the vectors to hashlib's digests. *)
+   tests/make-expected (the make_test program, sha256#93) with an implementation in C
+   unsigned arithmetic that also hashes the vectors to the platform's `shasum`. *)
 
 fn _u (x: int): uint = g0int2uint_int_uint(x)
 

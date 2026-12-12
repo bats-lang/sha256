@@ -4,7 +4,7 @@
 (* The eight bytes of the length in bits (padding's last eight bytes) for
    counts n = 2^32 * n2 + 2^16 * nh + 64 * q + b, printed in hex for the
    corners of every digit: the harness compares with `expected`, which
-   make-expected.py writes from Python's integers (8 * n, big endian). *)
+   tests/make-expected (make_bitlen_iv, a bats program) writes from integer limbs (8 * n, big endian). *)
 
 fn hex2 (value: int): void = let
   val high_nibble = value / 16
