@@ -1,0 +1,10 @@
+[package]
+name = "gen_fast_compress"
+kind = "bin"
+
+[dependencies]
+"array" = ""
+"builder" = ""
+"env" = ""
+"file" = ""
+"result" = ""
