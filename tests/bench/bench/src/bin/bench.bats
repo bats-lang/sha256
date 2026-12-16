@@ -7,7 +7,7 @@
    incremental in pieces of 4096 bytes through init, update and finish
    (what bats does), and with BENCH_API=proved by proved_hash, the code the
    proofs are about (#48). It prints the first digest and, on stderr, the
-   milliseconds a MiB and the bytes a second. tests/bench/run.sh runs it
+   milliseconds a MiB and the bytes a second. tests/bench/run runs it
    natively, in debug and release, and under callgrind for instructions a
    byte. *)
 
