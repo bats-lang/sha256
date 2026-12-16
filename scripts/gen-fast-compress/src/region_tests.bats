@@ -1,7 +1,8 @@
 (* region_tests -- the tests of region.bats, run by `bats test` in
    scripts/gen-fast-compress: every way a run ends, each by its words or its
    constructor. The fixtures are tests/*.txt; a rewrite is written to
-   build/region-test.txt. *)
+   build/region-test.txt, and the inputs of 1 MiB and of one byte more are
+   made in build/. *)
 
 #include "share/atspre_staload.hats"
 
@@ -75,6 +76,66 @@ fn _mode_unread (): string = let
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in words end
 
+(* The words of the mode of a command line of the program, a NUL and the
+   bytes of argument with no NUL after them *)
+fn _mode_of_unended {an:nat}{bn:nat | an + bn + 1 <= 4096}
+  (program: string an, argument: string bn): string = let
+  var b = $B.create()
+  val () = $B.bput(b, program)
+  val () = $B.put_byte(b, 0)
+  val () = $B.bput(b, argument)
+  val @(a, n) = $B.to_arr(b)
+  val @(fz, v) = $A.freeze<byte>(a)
+  val words = _mode_words(mode_of{..}{$B.BUILDER_CAP}($R.some(n), v))
+  val () = $A.drop<byte>(fz, v)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in words end
+
+(* The words of the mode of a command line of the program and two arguments,
+   each with its NUL *)
+fn _mode_of_two {an:nat}{bn:nat}{cn:nat | an + bn + cn + 3 <= 4096}
+  (program: string an, first: string bn, second: string cn): string = let
+  var b = $B.create()
+  val () = $B.bput(b, program)
+  val () = $B.put_byte(b, 0)
+  val () = $B.bput(b, first)
+  val () = $B.put_byte(b, 0)
+  val () = $B.bput(b, second)
+  val () = $B.put_byte(b, 0)
+  val @(a, n) = $B.to_arr(b)
+  val @(fz, v) = $A.freeze<byte>(a)
+  val words = _mode_words(mode_of{..}{$B.BUILDER_CAP}($R.some(n), v))
+  val () = $A.drop<byte>(fz, v)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in words end
+
+(* Whether n zero bytes were written to f *)
+fn _write_zeros {n:pos | n <= 65536} (f: !$F.fd, n: int n): bool = let
+  val a = $A.alloc<byte>(n)
+  val @(fz, v) = $A.freeze<byte>(a)
+  val wrote = _done(written($F.file_write_outcome(f, v, n), n))
+  val () = $A.drop<byte>(fz, v)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in wrote end
+
+(* Whether k blocks of 65536 zero bytes were written to f *)
+fun _write_blocks {k:nat} .<k>. (f: !$F.fd, k: int k): bool =
+  if k <= 0 then true
+  else if _write_zeros(f, 65536) then _write_blocks(f, k - 1)
+  else false
+
+(* Whether the file at path was made of 1 MiB of zero bytes and then extra
+   more *)
+fn _make_mebibyte {pn:pos | pn < 4096}{x:nat | x <= 65536}
+  (path: string pn, extra: int x): bool =
+  case+ open_path(path, $F.WriteOnly(), $F.CreateOrTruncate()) of
+  | ~$R.ok(f) => let
+      val blocks = _write_blocks(f, 16)
+      val rest = (if extra > 0 then _write_zeros(f, extra) else true): bool
+      val shut = _done(close_fd(f))
+    in blocks && rest && shut end
+  | ~$R.err(_) => false
+
 $UNITTEST.run begin
 
 fn test_failure_words (): bool =
@@ -130,6 +191,25 @@ fn test_mode_of (): bool =
   && _mode_of_argument("gen_fast_compress", "--check") = "check"
   && _mode_of_argument("gen_fast_compress", "--chec") = "usage: gen_fast_compress [--check]"
   && _mode_unread() = "the command line cannot be read"
+
+fn test_mode_of_other_eight_bytes (): bool =
+  _mode_of_argument("gen_fast_compress", "--chexk") = "usage: gen_fast_compress [--check]"
+
+fn test_mode_of_check_with_no_nul (): bool =
+  _mode_of_unended("gen_fast_compress", "--checkx") = "usage: gen_fast_compress [--check]"
+
+fn test_mode_of_extra_arguments (): bool =
+  _mode_of_two("gen_fast_compress", "--check", "x") = "usage: gen_fast_compress [--check]"
+  && _mode_of_two("gen_fast_compress", "x", "--check") = "usage: gen_fast_compress [--check]"
+  && _mode_of_two("gen_fast_compress", "--check", "") = "usage: gen_fast_compress [--check]"
+
+fn test_run_input_of_one_mebibyte (): bool =
+  _make_mebibyte("build/region-mebibyte.txt", 0)
+  && _failed(run(Check(), "build/region-mebibyte.txt", "build/region-mebibyte.txt"), No_begin_marker())
+
+fn test_run_input_too_large (): bool =
+  _make_mebibyte("build/region-too-large.txt", 1)
+  && _failed(run(Check(), "build/region-too-large.txt", "build/region-too-large.txt"), Too_large())
 
 fn test_run_bad_command (): bool =
   _failed(run(Bad_command(Usage()), "tests/stale.txt", "tests/stale.txt"), Usage())
